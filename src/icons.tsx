@@ -59,6 +59,16 @@ export const IconReceipt = ({ size, class: c }: P) => (
   <svg {...base(size, c)}><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z" /><path d="M9 8h6M9 12h6M9 16h3" /></svg>
 );
 
+export const IconClock = ({ size, class: c }: P) => (
+  <svg {...base(size, c)}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+);
+export const IconSend = ({ size, class: c }: P) => (
+  <svg {...base(size, c)}><path d="M21 3 10 14" /><path d="m21 3-7 18-4-7-7-4z" /></svg>
+);
+export const IconCheck = ({ size, class: c }: P) => (
+  <svg {...base(size, c)}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg>
+);
+
 export function CategoryIcon({ category, size }: { category: Category; size?: number }) {
   if (category === 'Transport') return <IconCar size={size} />;
   if (category === 'Repas') return <IconFork size={size} />;

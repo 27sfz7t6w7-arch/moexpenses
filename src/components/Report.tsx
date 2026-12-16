@@ -1,8 +1,9 @@
-import { CATEGORIES, type Expense } from '../types';
+import { CATEGORIES, type Expense, type MonthState, type MonthStatus } from '../types';
 import { formatMoney, monthKey, monthLabel, shiftMonth } from '../format';
 import { CategoryIcon, IconChevronLeft, IconChevronRight, IconShare } from '../icons';
 import { CATEGORY_COLORS, Donut } from './Donut';
 import { ExpenseRow } from './ExpenseRow';
+import { MonthStatusControl, StatusBadge } from './Status';
 
 interface Props {
   expenses: Expense[];
@@ -11,9 +12,12 @@ interface Props {
   setMonth: (m: string) => void;
   onExport: () => void;
   onOpen: (e: Expense) => void;
+  monthState?: MonthState;
+  onStatus: (s: MonthStatus) => void;
 }
 
-export function Report({ expenses, currency, month, setMonth, onExport, onOpen }: Props) {
+export function Report({ expenses, currency, month, setMonth, onExport, onOpen, monthState, onStatus }: Props) {
+  const status = monthState?.status ?? 'pending';
   const list = expenses.filter((e) => monthKey(e.date) === month);
   const total = list.reduce((a, e) => a + e.amountCents, 0);
   const byCat = CATEGORIES.map((c) => ({
@@ -33,6 +37,12 @@ export function Report({ expenses, currency, month, setMonth, onExport, onOpen }
         </button>
         <p class="month-label" aria-live="polite">
           {monthLabel(month)}
+          {list.length > 0 && (
+            <>
+              <span class="visually-hidden">, statut </span>
+              <StatusBadge status={status} />
+            </>
+          )}
         </p>
         <button type="button" class="icon-btn" onClick={() => setMonth(shiftMonth(month, 1))} aria-label={`Mois suivant, ${monthLabel(shiftMonth(month, 1))}`}>
           <IconChevronRight />
@@ -47,6 +57,15 @@ export function Report({ expenses, currency, month, setMonth, onExport, onOpen }
           <span>Exporter (PDF ou CSV)</span>
         </button>
       </section>
+
+      {list.length > 0 && (
+        <MonthStatusControl
+          status={status}
+          depositedAt={monthState?.depositedAt}
+          reimbursedAt={monthState?.reimbursedAt}
+          onChange={onStatus}
+        />
+      )}
 
       {byCat.length > 0 && (
         <section class="card" aria-labelledby="r-cat">

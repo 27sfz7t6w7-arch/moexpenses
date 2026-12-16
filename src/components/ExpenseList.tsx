@@ -1,6 +1,8 @@
-import type { Expense } from '../types';
+import type { Expense, MonthState, MonthStatus } from '../types';
 import { formatMoney, monthKey, monthLabel } from '../format';
-import { IconPlus, IconReceipt } from '../icons';
+import { IconChevronRight, IconPlus, IconReceipt } from '../icons';
+import { statusOf, summarizeMonths } from '../months';
+import { StatusBadge, StatusSummary } from './Status';
 import { ExpenseRow } from './ExpenseRow';
 
 interface Props {
@@ -8,9 +10,12 @@ interface Props {
   currency: string;
   onAdd: () => void;
   onOpen: (e: Expense) => void;
+  states: Map<string, MonthState>;
+  onPickStatus: (s: MonthStatus) => void;
+  onOpenMonth: (m: string) => void;
 }
 
-export function ExpenseList({ expenses, currency, onAdd, onOpen }: Props) {
+export function ExpenseList({ expenses, currency, onAdd, onOpen, states, onPickStatus, onOpenMonth }: Props) {
   const groups = new Map<string, Expense[]>();
   for (const e of expenses) {
     const k = monthKey(e.date);
@@ -24,6 +29,8 @@ export function ExpenseList({ expenses, currency, onAdd, onOpen }: Props) {
       <header class="page-header">
         <h1>Notes de frais</h1>
       </header>
+
+      <StatusSummary months={summarizeMonths(expenses, states)} currency={currency} onPick={onPickStatus} />
 
       {expenses.length === 0 ? (
         <div class="empty">
@@ -39,11 +46,19 @@ export function ExpenseList({ expenses, currency, onAdd, onOpen }: Props) {
           return (
             <section class="group" aria-labelledby={id} key={k}>
               <h2 class="group-header" id={id}>
-                <span>{monthLabel(k)}</span>
-                <span class="group-total">
-                  <span class="visually-hidden">, total </span>
-                  {formatMoney(total, currency)}
-                </span>
+                <button type="button" class="group-link" onClick={() => onOpenMonth(k)}>
+                  <span class="group-name">
+                    {monthLabel(k)}
+                    <span class="visually-hidden">, statut </span>
+                    <StatusBadge status={statusOf(k, states)} />
+                  </span>
+                  <span class="group-total">
+                    <span class="visually-hidden">, total </span>
+                    {formatMoney(total, currency)}
+                    <span class="visually-hidden">. Voir le rapport du mois</span>
+                    <IconChevronRight size={16} />
+                  </span>
+                </button>
               </h2>
               <ul class="list" role="list">
                 {list.map((e) => (

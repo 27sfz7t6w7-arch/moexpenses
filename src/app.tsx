@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { Expense, Settings } from './types';
-import { deleteExpense, getAllExpenses, putExpense } from './db';
+import { STATUS_LABELS, type Expense, type MonthState, type MonthStatus, type Settings } from './types';
+import { deleteExpense, getAllExpenses, getAllMonthStates, putExpense, putMonthState } from './db';
 import { loadSettings, monthKey, saveSettings, todayISO } from './format';
 import { IconGear, IconList, IconPie } from './icons';
 import { ExpenseList } from './components/ExpenseList';
@@ -8,6 +8,9 @@ import { ExpenseForm } from './components/ExpenseForm';
 import { Report } from './components/Report';
 import { ExportDialog } from './components/ExportDialog';
 import { SettingsView } from './components/SettingsView';
+import { StatusMonthsSheet } from './components/Status';
+import { summarizeMonths } from './months';
+import { monthLabel } from './format';
 
 type Tab = 'list' | 'report' | 'settings';
 type Editing = { expense: Expense | null } | null;
@@ -24,6 +27,8 @@ export function App() {
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
   const [exporting, setExporting] = useState(false);
+  const [states, setStates] = useState<Map<string, MonthState>>(new Map());
+  const [statusView, setStatusView] = useState<MonthStatus | null>(null);
   const [settings, setSettingsState] = useState<Settings>(loadSettings);
   const [month, setMonth] = useState(monthKey(todayISO()));
   const [announcement, setAnnouncement] = useState('');
@@ -32,7 +37,9 @@ export function App() {
   const toastTimer = useRef<number>(0);
 
   const reload = useCallback(async () => {
-    setExpenses(await getAllExpenses());
+    const [all, ms] = await Promise.all([getAllExpenses(), getAllMonthStates()]);
+    setExpenses(all);
+    setStates(new Map(ms.map((m) => [m.month, m])));
     setLoaded(true);
   }, []);
 
@@ -77,6 +84,28 @@ export function App() {
     announce('Dépense supprimée.', true);
   };
 
+  const changeStatus = async (m: string, status: MonthStatus) => {
+    const prev = states.get(m);
+    const now = Date.now();
+    const next: MonthState = {
+      month: m,
+      status,
+      updatedAt: now,
+      depositedAt: status === 'pending' ? undefined : status === 'deposited' ? now : prev?.depositedAt ?? now,
+      reimbursedAt: status === 'reimbursed' ? (prev?.status === 'reimbursed' ? prev.reimbursedAt : now) : undefined,
+    };
+    if (status === 'deposited' && prev?.status === 'reimbursed') next.depositedAt = prev.depositedAt ?? now;
+    await putMonthState(next);
+    setStates(new Map(states).set(m, next));
+    announce(`${monthLabel(m)} : ${STATUS_LABELS[status]}.`, true);
+  };
+
+  const openMonth = (m: string) => {
+    setStatusView(null);
+    setMonth(m);
+    switchTab('report');
+  };
+
   const monthExpenses = expenses.filter((e) => monthKey(e.date) === month);
 
   return (
@@ -91,6 +120,9 @@ export function App() {
             currency={settings.currency}
             onAdd={() => setEditing({ expense: null })}
             onOpen={(e) => setEditing({ expense: e })}
+            states={states}
+            onPickStatus={setStatusView}
+            onOpenMonth={openMonth}
           />
         )}
         {tab === 'report' && (
@@ -101,6 +133,8 @@ export function App() {
             setMonth={setMonth}
             onExport={() => setExporting(true)}
             onOpen={(e) => setEditing({ expense: e })}
+            monthState={states.get(month)}
+            onStatus={(st) => changeStatus(month, st)}
           />
         )}
         {tab === 'settings' && (
@@ -131,6 +165,15 @@ export function App() {
           onDelete={onDelete}
           onClose={() => setEditing(null)}
           announce={announce}
+        />
+      )}
+      {statusView && (
+        <StatusMonthsSheet
+          status={statusView}
+          months={summarizeMonths(expenses, states)}
+          currency={settings.currency}
+          onOpenMonth={openMonth}
+          onClose={() => setStatusView(null)}
         />
       )}
       {exporting && (

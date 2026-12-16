@@ -1,14 +1,17 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Expense } from './types';
+import type { Expense, MonthState } from './types';
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
 
 function db() {
   if (!dbPromise) {
-    dbPromise = openDB('moexpenses', 1, {
-      upgrade(d) {
-        const store = d.createObjectStore('expenses', { keyPath: 'id' });
-        store.createIndex('date', 'date');
+    dbPromise = openDB('moexpenses', 2, {
+      upgrade(d, oldVersion) {
+        if (oldVersion < 1) {
+          const store = d.createObjectStore('expenses', { keyPath: 'id' });
+          store.createIndex('date', 'date');
+        }
+        if (oldVersion < 2) d.createObjectStore('months', { keyPath: 'month' });
       },
     });
   }
@@ -31,6 +34,19 @@ export async function deleteExpense(id: string) {
 export async function putMany(list: Expense[]) {
   const tx = (await db()).transaction('expenses', 'readwrite');
   await Promise.all([...list.map((e) => tx.store.put(e)), tx.done]);
+}
+
+export async function getAllMonthStates(): Promise<MonthState[]> {
+  return (await (await db()).getAll('months')) as MonthState[];
+}
+
+export async function putMonthState(m: MonthState) {
+  await (await db()).put('months', m);
+}
+
+export async function putManyMonthStates(list: MonthState[]) {
+  const tx = (await db()).transaction('months', 'readwrite');
+  await Promise.all([...list.map((m) => tx.store.put(m)), tx.done]);
 }
 
 /** Demande à Safari de ne pas effacer les données (surtout utile une fois l'app installée) */
