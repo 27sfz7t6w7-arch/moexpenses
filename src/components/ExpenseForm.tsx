@@ -96,8 +96,9 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
       setScanStatus(msg);
       announce(msg);
     } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
       const msg = navigator.onLine
-        ? "L'analyse du reçu a échoué. La photo est jointe, saisis les champs à la main."
+        ? `L'analyse du reçu a échoué (${detail}). La photo est jointe, saisis les champs à la main.`
         : "Le scan n'est pas encore disponible hors ligne. Ouvre l'app une fois connecté pour le préparer.";
       setScanStatus(msg);
       announce(msg);
@@ -216,11 +217,11 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
           <div class="btn-stack">
             <button type="button" class="btn primary" disabled={busy} onClick={() => scanInput.current?.click()}>
               <IconCamera />
-              <span>Scanner un reçu (OCR)</span>
+              <span>Scanner un reçu (appareil photo)</span>
             </button>
             <button type="button" class="btn" disabled={busy} onClick={() => photoInput.current?.click()}>
               <IconPhoto />
-              <span>{receipt ? 'Remplacer la photo' : 'Ajouter une photo'}</span>
+              <span>Scanner depuis mes photos</span>
             </button>
           </div>
           <input
@@ -244,7 +245,7 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
             tabIndex={-1}
             aria-hidden="true"
             onChange={(e) => {
-              onPhotoPicked(e.currentTarget.files?.[0], false);
+              onPhotoPicked(e.currentTarget.files?.[0], true);
               e.currentTarget.value = '';
             }}
           />

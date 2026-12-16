@@ -111,7 +111,7 @@ function normalizeLine(line: string): string {
   return s;
 }
 
-const SEP = String.raw`\s?[-/.]\s?`;
+const SEP = String.raw`\s?[-/.:,_~]{1,3}\s?`;
 const RE_YMD = new RegExp(String.raw`(?<!\d)(20\d{2})${SEP}(\d{1,2})${SEP}(\d{1,2})(?!\d)`);
 // jour/mois/année ; l'année sur 4 chiffres peut être collée à l'heure (ex. 14/12/202613:42)
 const RE_DMY4 = new RegExp(String.raw`(?<!\d)(\d{1,2})${SEP}(\d{1,2})${SEP}(20\d{2})`);
@@ -150,7 +150,29 @@ function dateInLine(raw: string): string | null {
   return null;
 }
 
+/**
+ * Les tickets de notes de frais sont récents : une date de plus de 6 mois vient souvent
+ * d'un chiffre mal lu dans l'année (6 lu 5, par ex.). On garde alors le jour et le mois
+ * et on prend leur occurrence la plus récente.
+ */
+function fixStaleYear(iso: string | null): string | null {
+  if (!iso) return iso;
+  const [y, m, d] = iso.split('-').map(Number);
+  const limit = Date.now() - 183 * 86400000;
+  if (new Date(y, m - 1, d).getTime() >= limit) return iso;
+  const now = new Date();
+  for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
+    const r = validDate(year, m, d);
+    if (r && new Date(year, m - 1, d).getTime() >= limit) return r;
+  }
+  return iso;
+}
+
 export function extractDate(lines: string[]): string | null {
+  return fixStaleYear(findDate(lines));
+}
+
+function findDate(lines: string[]): string | null {
   // D'abord les lignes qui parlent de date, puis toutes les lignes, puis deux lignes accolées
   const hinted = lines.filter((l) => /date|le\s|\bdu\b/i.test(l));
   for (const l of [...hinted, ...lines]) {
