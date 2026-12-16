@@ -60,7 +60,7 @@ export async function generatePDF(month: string, expenses: Expense[], s: Setting
   const left = 40;
 
   const titles = ['Date', 'Client/Partenaire', 'Projet', ...CATEGORIES, 'Commentaire', 'Total'];
-  const widths = [65, 140, 70, ...CATEGORIES.map(() => 65), 140, 65];
+  const widths = [58, 140, 62, ...CATEGORIES.map(() => 62), 210, 66]; // largeur utile A4 paysage : 762 pt
   const tableW = widths.reduce((a, b) => a + b, 0);
   const numericFrom = 3; // colonnes montants alignées à droite
 
@@ -71,14 +71,39 @@ export async function generatePDF(month: string, expenses: Expense[], s: Setting
     return t + '…';
   };
 
+  const isNumCol = (i: number) => i >= numericFrom && i !== titles.length - 2;
+
+  /** En-tête : une seule ligne */
   const drawRow = (values: string[], y: number) => {
     let x = left;
     values.forEach((v, i) => {
       const w = widths[i] - 6;
-      const isNum = i >= numericFrom && i !== titles.length - 2;
       const txt = fit(v, w);
-      if (isNum) doc.text(txt, x + w, y, { align: 'right' });
+      if (isNumCol(i)) doc.text(txt, x + w, y, { align: 'right' });
       else doc.text(txt, x + 3, y);
+      x += widths[i];
+    });
+  };
+
+  const LINE_H = 11;
+  const PAD = 6;
+  /** Les textes longs (client, projet, commentaire) passent à la ligne ; renvoie la hauteur de la ligne. */
+  const layoutRow = (values: string[]) => {
+    const cells = values.map((v, i) =>
+      isNumCol(i) || !v ? [v] : (doc.splitTextToSize(v, widths[i] - 6) as string[]),
+    );
+    const height = Math.max(...cells.map((c) => c.length)) * LINE_H + PAD;
+    return { cells, height };
+  };
+  const drawCells = (cells: string[][], y: number) => {
+    let x = left;
+    cells.forEach((lines, i) => {
+      const w = widths[i] - 6;
+      lines.forEach((line, k) => {
+        const ly = y + PAD / 2 + 8 + k * LINE_H;
+        if (isNumCol(i)) doc.text(line, x + w, ly, { align: 'right' });
+        else doc.text(line, x + 3, ly);
+      });
       x += widths[i];
     });
   };
@@ -121,7 +146,11 @@ export async function generatePDF(month: string, expenses: Expense[], s: Setting
   let total = 0;
   const sorted = [...expenses].sort(byDateAsc);
   sorted.forEach((e, idx) => {
-    if (y > pageH - 60) {
+    const row = [formatDayShort(e.date), e.merchant, e.projectCode];
+    for (const c of CATEGORIES) row.push(c === e.category ? amountString(e.amountCents) : '');
+    row.push(e.note.replace(/\s+/g, ' ').trim(), amountString(e.amountCents));
+    const { cells, height } = layoutRow(row);
+    if (y + height > pageH - 40) {
       doc.addPage();
       y = drawHeader(40);
       doc.setFont('helvetica', 'normal');
@@ -129,13 +158,10 @@ export async function generatePDF(month: string, expenses: Expense[], s: Setting
     }
     if (idx % 2 === 1) {
       doc.setFillColor(244, 244, 245);
-      doc.rect(left, y, tableW, 17, 'F');
+      doc.rect(left, y, tableW, height, 'F');
     }
-    const row = [formatDayShort(e.date), e.merchant, e.projectCode];
-    for (const c of CATEGORIES) row.push(c === e.category ? amountString(e.amountCents) : '');
-    row.push(e.note.replace(/\s+/g, ' '), amountString(e.amountCents));
-    drawRow(row, y + 12);
-    y += 17;
+    drawCells(cells, y);
+    y += height;
     total += e.amountCents;
   });
 
