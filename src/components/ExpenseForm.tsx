@@ -27,6 +27,7 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
   const [scanStatus, setScanStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPhoto, setShowPhoto] = useState(false);
+  const [ocrText, setOcrText] = useState('');
 
   const scanInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -76,8 +77,9 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
         return;
       }
       setScanStatus('Analyse du reçu…');
-      const ocrImg = await downscaleImage(file, 2000, 0.9);
+      const ocrImg = await downscaleImage(file, 2200, 0.92, true);
       const result = await recognizeReceipt(ocrImg, (p) => setScanStatus(`Analyse du reçu… ${Math.round(p * 100)} %`));
+      setOcrText(result.text);
       const found: string[] = [];
       if (result.amountCents) {
         setAmount(centsToInput(result.amountCents));
@@ -87,6 +89,7 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
         setDate(result.date);
         found.push(`date ${formatDayLong(result.date)}`);
       }
+      if (result.amountCents && !result.date) found.push('date non trouvée, à saisir');
       const msg = found.length
         ? `Reçu analysé : ${found.join(', ')}. Vérifie les champs avant d'enregistrer.`
         : "Aucun montant ni date détecté. La photo est jointe, saisis les champs à la main.";
@@ -249,6 +252,12 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
             {busy && <span class="spinner" aria-hidden="true" />}
             {scanStatus}
           </p>
+          {ocrText && (
+            <details class="ocr-text">
+              <summary>Voir le texte lu par le scan</summary>
+              <pre>{ocrText}</pre>
+            </details>
+          )}
           {receiptURL && (
             <div class="receipt-preview">
               <button type="button" class="receipt-thumb" onClick={() => setShowPhoto(true)} aria-label="Agrandir la photo du reçu">
@@ -260,6 +269,7 @@ export function ExpenseForm({ expense, currency, onSave, onDelete, onClose, anno
                 onClick={() => {
                   setReceipt(null);
                   setScanStatus('');
+                  setOcrText('');
                   announce('Photo du reçu retirée.');
                 }}
               >

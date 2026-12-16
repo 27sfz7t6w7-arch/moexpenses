@@ -410,3 +410,11 @@ input[aria-invalid='true'] { border-color: var(--red-text); }
 .step.selected { border-color: var(--red); background: var(--red-soft); color: var(--red-text); box-shadow: inset 0 0 0 1px var(--red); }
 .step:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .step-next { margin-top: 0.8rem; }
+
+.ocr-text { margin-top: 0.6rem; }
+.ocr-text summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; display: flex; align-items: center; }
+.ocr-text pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25rem 0 0;
+  padding: 0.6rem; border-radius: 8px; background: var(--bg-grouped);
+  font-size: 0.8rem; max-height: 14rem; overflow: auto; user-select: text; -webkit-user-select: text;
+}

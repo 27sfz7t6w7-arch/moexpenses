@@ -4,6 +4,7 @@ import { toISODate } from './format';
 export interface ScanResult {
   amountCents: number | null;
   date: string | null;
+  text: string;
 }
 
 const assetBase = () => new URL('tesseract/', document.baseURI).href;
@@ -47,7 +48,7 @@ export async function recognizeReceipt(image: Blob, onProgress?: (p: number) => 
   try {
     const { data } = await worker.recognize(image);
     const lines = data.text.split('\n').map((l) => l.trim()).filter(Boolean);
-    return { amountCents: extractAmount(lines), date: extractDate(lines) };
+    return { amountCents: extractAmount(lines), date: extractDate(lines), text: lines.join('\n') };
   } finally {
     progressCb = null;
   }
@@ -55,7 +56,7 @@ export async function recognizeReceipt(image: Blob, onProgress?: (p: number) => 
 
 // ——— Extraction (même logique que l'app iOS, adaptée aux reçus français) ———
 
-const AMOUNT_RE = /(?<![\d,.])(\d{1,3}(?:[  .]\d{3})+|\d{1,6})\s?[.,]\s?(\d{2})(?!\d)/g;
+const AMOUNT_RE = /(?<![\d,.])(\d{1,3}(?:[  .]\d{3})+|\d{1,6})\s?[.,]\s?(\d{2})(?!\d|[./\-]\d)/g;
 
 function amountsIn(line: string): number[] {
   const out: number[] = [];
@@ -81,42 +82,84 @@ export function extractAmount(lines: string[]): number | null {
   return all.length ? Math.max(...all) : null;
 }
 
-const MONTHS: Record<string, number> = {
-  janv: 1, jan: 1, fevr: 2, fev: 2, feb: 2, mars: 3, mar: 3, avr: 4, apr: 4, mai: 5, may: 5,
-  juin: 6, jun: 6, juil: 7, jul: 7, aout: 8, aug: 8, sept: 9, sep: 9, oct: 10, nov: 11, dec: 12,
-};
+const MONTHS: [string, number][] = [
+  ['janv', 1], ['jan', 1], ['fevr', 2], ['fev', 2], ['feb', 2], ['mars', 3], ['mar', 3], ['avr', 4], ['apr', 4],
+  ['mai', 5], ['may', 5], ['juin', 6], ['jun', 6], ['juil', 7], ['jul', 7], ['aout', 8], ['aug', 8],
+  ['sept', 9], ['sep', 9], ['oct', 10], ['nov', 11], ['dec', 12],
+];
 
 function validDate(y: number, m: number, d: number): string | null {
   if (y < 100) y += 2000;
   if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
   const date = new Date(y, m - 1, d);
   if (date.getMonth() !== m - 1) return null;
-  // pas plus de 2 jours dans le futur
+  // pas plus de 2 jours dans le futur, ni plus de 3 ans dans le passé
   if (date.getTime() > Date.now() + 2 * 86400000) return null;
+  if (date.getTime() < Date.now() - 3 * 365 * 86400000) return null;
   return toISODate(date);
 }
 
+/** Corrige les confusions fréquentes de l'OCR dans les zones de chiffres. */
+function normalizeLine(line: string): string {
+  let s = line.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  s = s.replace(/[|\\]/g, '/');
+  // O/o -> 0, l/i/I -> 1 quand ils sont collés à des chiffres ou séparateurs de date
+  for (let i = 0; i < 2; i++) {
+    s = s.replace(/(?<=[\d/.\-])[o](?=[\d/.\-])|(?<=\d)[o]|[o](?=\d)/g, '0');
+    s = s.replace(/(?<=[\d/.\-])[li](?=[\d/.\-])/g, '1');
+  }
+  return s;
+}
+
+const SEP = String.raw`\s?[-/.]\s?`;
+const RE_YMD = new RegExp(String.raw`(?<!\d)(20\d{2})${SEP}(\d{1,2})${SEP}(\d{1,2})(?!\d)`);
+// jour/mois/année ; l'année sur 4 chiffres peut être collée à l'heure (ex. 14/12/202613:42)
+const RE_DMY4 = new RegExp(String.raw`(?<!\d)(\d{1,2})${SEP}(\d{1,2})${SEP}(20\d{2})`);
+const RE_DMY2 = new RegExp(String.raw`(?<!\d)(\d{1,2})${SEP}(\d{1,2})${SEP}(\d{2})(?!\d)`);
+const RE_TEXT = /(?<!\d)(\d{1,2})(?:er)?[\s.\-/]*([a-z]{3,9})\.?[\s.\-/]*(20\d{2}|\d{2})(?!\d)/;
+// format compact 14122026 précédé de « date »
+const RE_COMPACT = /date\D{0,6}(\d{2})(\d{2})(20\d{2})(?!\d)/;
+
+function dateInLine(raw: string): string | null {
+  const s = normalizeLine(raw);
+  let m = s.match(RE_YMD);
+  if (m) {
+    const r = validDate(+m[1], +m[2], +m[3]);
+    if (r) return r;
+  }
+  for (const re of [RE_DMY4, RE_DMY2]) {
+    const all = s.matchAll(new RegExp(re.source, 'g'));
+    for (const x of all) {
+      const r = validDate(+x[3], +x[2], +x[1]);
+      if (r) return r;
+    }
+  }
+  m = s.match(RE_TEXT);
+  if (m) {
+    const key = MONTHS.find(([k]) => m![2].startsWith(k));
+    if (key) {
+      const r = validDate(+m[3], key[1], +m[1]);
+      if (r) return r;
+    }
+  }
+  m = s.match(RE_COMPACT);
+  if (m) {
+    const r = validDate(+m[3], +m[2], +m[1]);
+    if (r) return r;
+  }
+  return null;
+}
+
 export function extractDate(lines: string[]): string | null {
-  for (const line of lines) {
-    const norm = line.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    let m = norm.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
-    if (m) {
-      const r = validDate(+m[1], +m[2], +m[3]);
-      if (r) return r;
-    }
-    m = norm.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})\b/);
-    if (m) {
-      const r = validDate(+m[3], +m[2], +m[1]);
-      if (r) return r;
-    }
-    m = norm.match(/\b(\d{1,2})(?:er)?\s+([a-z]{3,9})\.?\s+(\d{4}|\d{2})\b/);
-    if (m) {
-      const key = Object.keys(MONTHS).find((k) => m![2].startsWith(k));
-      if (key) {
-        const r = validDate(+m[3], MONTHS[key], +m[1]);
-        if (r) return r;
-      }
-    }
+  // D'abord les lignes qui parlent de date, puis toutes les lignes, puis deux lignes accolées
+  const hinted = lines.filter((l) => /date|le\s|\bdu\b/i.test(l));
+  for (const l of [...hinted, ...lines]) {
+    const r = dateInLine(l);
+    if (r) return r;
+  }
+  for (let i = 0; i < lines.length - 1; i++) {
+    const r = dateInLine(lines[i] + ' ' + lines[i + 1]);
+    if (r) return r;
   }
   return null;
 }
